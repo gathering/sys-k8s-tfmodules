@@ -44,6 +44,11 @@ resource "proxmox_virtual_environment_vm" "this" {
   on_boot         = var.on_boot
   stop_on_destroy = true
 
+  # The provider's default restarts every VM it changes, all nodes of a pool at once, which
+  # takes etcd below quorum. With false the change is pending in Proxmox until somebody
+  # restarts the VM, and a change that can only be made offline fails the apply
+  reboot_after_update = false
+
   clone {
     vm_id        = var.template_vm_id
     node_name    = var.template_node_name

@@ -2,6 +2,12 @@
 
 All notable changes to these modules are listed here. Versions are git tags; pin module sources with `?ref=<tag>`.
 
+## v0.9.2 - 2026-11-30
+
+### Fixed
+
+- `talos`: the VMs get `reboot_after_update = false`. With the provider's default, an apply that changed the hardware of the VMs restarted every node of a pool at once. Now the change is pending in Proxmox and the apply warns: restart the VMs one at a time with `qm reboot <vmid>`. A change that can only be made offline, such as a disk resize together with a pending change, fails the apply. Read from the source of provider 0.116.1; not applied to a running cluster.
+
 ## v0.9.1 - 2026-11-18
 
 Comments and docs only: a plan shows no changes from v0.9.0.
