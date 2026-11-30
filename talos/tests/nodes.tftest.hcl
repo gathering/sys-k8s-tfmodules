@@ -145,6 +145,7 @@ run "defaults" {
       proxmox_virtual_environment_vm.this["a"].clone[0].vm_id == 9201,
       proxmox_virtual_environment_vm.this["a"].clone[0].node_name == "pve1",
       proxmox_virtual_environment_vm.this["a"].on_boot == false,
+      proxmox_virtual_environment_vm.this["a"].reboot_after_update == false,
       proxmox_virtual_environment_vm.this["a"].memory[0].floating == proxmox_virtual_environment_vm.this["a"].memory[0].dedicated,
       proxmox_virtual_environment_vm.this["a"].vga[0].type == "std",
       length(proxmox_virtual_environment_vm.this["a"].serial_device) == 0,
