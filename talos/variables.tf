@@ -488,3 +488,20 @@ variable "discovery_service_endpoint" {
   default     = "https://discovery.talos.dev:443"
   nullable    = false
 }
+
+variable "ha" {
+  description = "Proxmox HA for the VMs. `null` leaves it off. Each VM becomes an HA resource in `state`, and moves back to its preferred host when that host returns if `failback` is true. `preferred_nodes` maps a node key to the Proxmox host it prefers: each such key gets a non-strict node-affinity rule named after the node, so the VM still runs elsewhere when that host is down. Keys not in the pool are ignored. Needs Proxmox VE 9, see the README"
+  type = object({
+    state           = optional(string, "started")
+    failback        = optional(bool, true)
+    max_restart     = optional(number)
+    max_relocate    = optional(number)
+    preferred_nodes = optional(map(string), {})
+  })
+  default = null
+
+  validation {
+    condition     = var.ha == null ? true : contains(["started", "stopped", "disabled", "ignored"], var.ha.state)
+    error_message = "ha.state must be started, stopped, disabled or ignored."
+  }
+}

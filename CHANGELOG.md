@@ -2,6 +2,15 @@
 
 All notable changes to these modules are listed here. Versions are git tags; pin module sources with `?ref=<tag>`.
 
+## v0.10.0 - 2026-12-18
+
+`talos` can put its VMs under Proxmox HA. It is off by default: a plan shows no changes for unchanged inputs.
+
+### Added
+
+- `talos`: variable `ha`. Each VM becomes a `proxmox_haresource` (`vm:<id>`, `started`, failback on), and each key in `ha.preferred_nodes` gets a non-strict node-affinity `proxmox_harule`, named after the node, that prefers the given host. Needs Proxmox VE 9. See the [README](./talos/README.md#proxmox-ha). Tested with mocked providers; not applied to a running cluster.
+- `talos`: output `vm_ids_by_key`, the Proxmox VM ID of each node.
+
 ## v0.9.2 - 2026-11-30
 
 ### Fixed

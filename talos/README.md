@@ -57,7 +57,7 @@ By default the machine config snippet is uploaded to every Proxmox host the API 
 - `proxmox_online_only = true` skips offline hosts when placing new VMs. The snippet still goes to every host.
 - `proxmox_nodes = ["pve1", "pve2"]` pins both the snippet hosts and the placement order, and the module no longer asks Proxmox for its hosts. The list must be known at plan time, so write it out instead of deriving it from a resource.
 
-Neither moves an existing VM: `node_name` is ignored after create, so VMs can be migrated freely. A VM does need the snippet on the host it starts on. Removing a host from `proxmox_nodes` deletes the snippet there, and a VM on that host then fails its next start, so only leave out hosts that run no nodes of the pool and are not migration targets.
+Neither moves an existing VM: `node_name` is ignored after create, so VMs can be migrated freely, by hand or by HA (see [Proxmox HA](#proxmox-ha)). A VM does need the snippet on the host it starts on. Removing a host from `proxmox_nodes` deletes the snippet there, and a VM on that host then fails its next start, so only leave out hosts that run no nodes of the pool and are not migration targets.
 
 ## Node prefix and gateway
 
@@ -219,6 +219,24 @@ KubePrism is on, on port 7445: the Talos default.
 
 Everything else is also what Talos generates. The `config_patches` output is the list of patches of the pool's own type.
 
+## Proxmox HA
+
+`ha` puts every VM of the pool under Proxmox HA. It is off by default (`null`). It needs Proxmox VE 9 and an API token that may manage HA (`Sys.Console` on `/`).
+
+```hcl
+ha = {
+  # One map can serve every pool of a cluster: keys not in the pool are ignored
+  preferred_nodes = { a = "pve1", b = "pve2", c = "pve3" }
+}
+```
+
+- Each VM is an HA resource, `vm:<id>`, in `state` (default `started`). HA owns the power state from then on: it starts the VM again after `talosctl shutdown`, and restarts it on another host when its host fails. To keep a VM off, use `ha-manager set vm:<id> --state stopped`, or set `state` here.
+- Each key in `preferred_nodes` gets a non-strict node-affinity rule, named after the node (`<node_prefix><key>`), that prefers that host. While the host is down the VM runs on another one; with `failback` (default `true`) it moves back once the host returns. The rule ID must be a Proxmox config ID, so a `node_prefix` with dots cannot be used with `preferred_nodes`.
+- The module makes no resource-affinity rules between VMs. A negative one is always strict in Proxmox: with as many VMs as hosts, a VM of a failed host would stay down instead of sharing a host.
+- On destroy the rule goes first, then the HA resource, then the config apply (and its reset, with `on_destroy`), then the VM. HA does not start a VM again while it is reset or deleted.
+- How HA places a recovered VM, and what a host reboot does to its VMs, is set for the whole Proxmox cluster in `datacenter.cfg`, not here: `crs: ha=static` places by configured memory and CPU, and `ha: shutdown_policy=migrate` migrates the VMs off a host that is shut down.
+- A VM migrated by HA is not moved back by OpenTofu: `node_name` is ignored after create. The snippet is on every host, so the VM boots wherever HA starts it.
+
 ## Module-level depends_on
 
 `depends_on` on the module block makes OpenTofu read every data source in the module during apply whenever the dependency has changes pending. With the default host lookup the snippet `for_each` then cannot be planned at all. With `proxmox_nodes` set it plans, but each such plan still shows the machine config as unknown, which replaces the snippet files and re-applies the config, and with `netbox_node_prefix_lookup` it would replace the node addresses. Order pools with `-target` instead.
@@ -242,10 +260,10 @@ Everything else is also what Talos generates. The `config_patches` output is the
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_http"></a> [http](#provider\_http) | ~> 3.6 |
-| <a name="provider_netbox"></a> [netbox](#provider\_netbox) | ~> 5.8 |
-| <a name="provider_proxmox"></a> [proxmox](#provider\_proxmox) | ~> 0.116.0 |
-| <a name="provider_talos"></a> [talos](#provider\_talos) | ~> 0.12.0 |
+| <a name="provider_http"></a> [http](#provider\_http) | 3.6.3 |
+| <a name="provider_netbox"></a> [netbox](#provider\_netbox) | 5.8.0 |
+| <a name="provider_proxmox"></a> [proxmox](#provider\_proxmox) | 0.116.1 |
+| <a name="provider_talos"></a> [talos](#provider\_talos) | 0.12.0 |
 
 ## Modules
 
@@ -259,6 +277,8 @@ No modules.
 | [netbox_interface.this](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/resources/interface) | resource |
 | [netbox_primary_ip.this](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/resources/primary_ip) | resource |
 | [netbox_virtual_machine.this](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/resources/virtual_machine) | resource |
+| [proxmox_haresource.this](https://registry.terraform.io/providers/bpg/proxmox/latest/docs/resources/haresource) | resource |
+| [proxmox_harule.this](https://registry.terraform.io/providers/bpg/proxmox/latest/docs/resources/harule) | resource |
 | [proxmox_virtual_environment_file.this](https://registry.terraform.io/providers/bpg/proxmox/latest/docs/resources/virtual_environment_file) | resource |
 | [proxmox_virtual_environment_vm.this](https://registry.terraform.io/providers/bpg/proxmox/latest/docs/resources/virtual_environment_vm) | resource |
 | [talos_cluster_kubeconfig.this](https://registry.terraform.io/providers/siderolabs/talos/latest/docs/resources/cluster_kubeconfig) | resource |
@@ -294,6 +314,7 @@ No modules.
 | <a name="input_etcd_listen_metrics_urls"></a> [etcd\_listen\_metrics\_urls](#input\_etcd\_listen\_metrics\_urls) | URLs etcd serves `/metrics` and `/health` on without client certificates (`cluster.etcd.extraArgs.listen-metrics-urls`), for Prometheus to scrape. The default listens on all addresses, IPv6 included. `[]` leaves it to etcd, which then serves metrics on its client port with certificates only. Only applied through control planes | `list(string)` | <pre>[<br/>  "http://[::]:2381"<br/>]</pre> | no |
 | <a name="input_extra_cert_sans"></a> [extra\_cert\_sans](#input\_extra\_cert\_sans) | More names and addresses for the certificates of the Kubernetes API and the Talos API, next to `localhost` and `cluster_ip`: the DNS name of the API load balancer, for example | `list(string)` | `[]` | no |
 | <a name="input_gateway"></a> [gateway](#input\_gateway) | IPv6 default gateway of the nodes. Defaults to host 1 of `netbox_node_prefix` | `string` | `null` | no |
+| <a name="input_ha"></a> [ha](#input\_ha) | Proxmox HA for the VMs. `null` leaves it off. Each VM becomes an HA resource in `state`, and moves back to its preferred host when that host returns if `failback` is true. `preferred_nodes` maps a node key to the Proxmox host it prefers: each such key gets a non-strict node-affinity rule named after the node, so the VM still runs elsewhere when that host is down. Keys not in the pool are ignored. Needs Proxmox VE 9, see the README | <pre>object({<br/>    state           = optional(string, "started")<br/>    failback        = optional(bool, true)<br/>    max_restart     = optional(number)<br/>    max_relocate    = optional(number)<br/>    preferred_nodes = optional(map(string), {})<br/>  })</pre> | `null` | no |
 | <a name="input_kubelet_max_pods"></a> [kubelet\_max\_pods](#input\_kubelet\_max\_pods) | Most pods the kubelet runs on a node (`config.maxPods` of the `KubeletConfig` document). `null` leaves it to the kubelet: 110 | `number` | `null` | no |
 | <a name="input_kubernetes_talos_api_access"></a> [kubernetes\_talos\_api\_access](#input\_kubernetes\_talos\_api\_access) | Let pods in `allowed_kubernetes_namespaces` reach the Talos API with `allowed_roles`, `os:etcd:backup` for an etcd backup job for example. `null` leaves it off. Only applied through control planes | <pre>object({<br/>    allowed_roles                 = list(string)<br/>    allowed_kubernetes_namespaces = list(string)<br/>  })</pre> | `null` | no |
 | <a name="input_kubernetes_version"></a> [kubernetes\_version](#input\_kubernetes\_version) | Kubernetes version the machine config is built with. It must be the version the cluster runs: the module does not upgrade Kubernetes, and a config apply refuses to run when they differ. Upgrade with `talosctl upgrade-k8s`, then set this to the new version | `string` | `"v1.37.1"` | no |
@@ -341,4 +362,5 @@ No modules.
 | <a name="output_nodes_by_key"></a> [nodes\_by\_key](#output\_nodes\_by\_key) | Nodes as a map from node key to an object with `name` and `ip`. The keys and names are known at plan time |
 | <a name="output_running_kubernetes_version"></a> [running\_kubernetes\_version](#output\_running\_kubernetes\_version) | Kubernetes version the cluster runs, read from the API by a control-plane pool. Pass it to the worker pools as `running_kubernetes_version`. Null when the check is skipped |
 | <a name="output_talosconfig"></a> [talosconfig](#output\_talosconfig) | Talosctl config. Output only on type controlplane |
+| <a name="output_vm_ids_by_key"></a> [vm\_ids\_by\_key](#output\_vm\_ids\_by\_key) | Proxmox VM ID of each node, by node key. Known after the VM is created |
 <!-- END_TF_DOCS -->
