@@ -1,7 +1,7 @@
 # Calls the module with an input that comes from a resource with a change pending, for
 # pending_change.tftest.hcl. The value itself is known at plan time.
 terraform {
-  required_version = ">= 1.8"
+  required_version = ">= 1.13"
 
   required_providers {
     talos = {

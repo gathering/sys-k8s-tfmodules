@@ -42,3 +42,8 @@ output "running_kubernetes_version" {
   description = "Kubernetes version the cluster runs, read from the API by a control-plane pool. Pass it to the worker pools as `running_kubernetes_version`. Null when the check is skipped"
   value       = local.running_kubernetes_version
 }
+
+output "vm_ids_by_key" {
+  description = "Proxmox VM ID of each node, by node key. Known after the VM is created"
+  value       = { for key, vm in proxmox_virtual_environment_vm.this : key => vm.vm_id }
+}

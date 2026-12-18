@@ -57,7 +57,7 @@ tofu output -json rbd | jq -r .key
 
 | Name | Version |
 | ---- | ------- |
-| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.8 |
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.13 |
 | <a name="requirement_ceph"></a> [ceph](#requirement\_ceph) | 0.2.0 |
 
 ## Providers

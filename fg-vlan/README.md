@@ -34,7 +34,7 @@ module "vlan_servers" {
 
 | Name | Version |
 | ---- | ------- |
-| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.8 |
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.13 |
 | <a name="requirement_fortios"></a> [fortios](#requirement\_fortios) | ~> 1.26 |
 | <a name="requirement_netbox"></a> [netbox](#requirement\_netbox) | ~> 5.8 |
 

@@ -52,7 +52,7 @@ Do not set `prefix_list_name` on an existing instance. The plan shows a replacem
 
 | Name | Version |
 | ---- | ------- |
-| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.8 |
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.13 |
 | <a name="requirement_fortios"></a> [fortios](#requirement\_fortios) | ~> 1.26 |
 
 ## Providers

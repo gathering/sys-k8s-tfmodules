@@ -64,7 +64,7 @@ Keys must be known at plan time: use node names or other names, not addresses.
 
 | Name | Version |
 | ---- | ------- |
-| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.8 |
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.13 |
 | <a name="requirement_poweradmin"></a> [poweradmin](#requirement\_poweradmin) | ~> 0.6.3 |
 
 ## Providers
