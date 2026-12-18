@@ -221,7 +221,7 @@ Everything else is also what Talos generates. The `config_patches` output is the
 
 ## Proxmox HA
 
-`ha` puts every VM of the pool under Proxmox HA. It is off by default (`null`). It needs Proxmox VE 9 and an API token that may manage HA (`Sys.Console` on `/`).
+`ha` puts every VM of the pool under Proxmox HA. It is off by default (`null`). It needs Proxmox VE 9 and an API token that may read and manage HA (`Sys.Audit` and `Sys.Console` on `/`).
 
 ```hcl
 ha = {
@@ -230,10 +230,10 @@ ha = {
 }
 ```
 
-- Each VM is an HA resource, `vm:<id>`, in `state` (default `started`). HA owns the power state from then on: it starts the VM again after `talosctl shutdown`, and restarts it on another host when its host fails. To keep a VM off, use `ha-manager set vm:<id> --state stopped`, or set `state` here.
+- Each VM is an HA resource, `vm:<id>`, in `state` (default `started`). HA owns the power state from then on: it starts the VM again after `talosctl shutdown`, and restarts it on another host when its host fails. A stop in Proxmox (the UI, `qm stop` or `ha-manager set vm:<id> --state stopped`) becomes an HA stop and lasts until the next apply, which sets the state back to `state`. To keep a pool off across applies, set `state = "stopped"`.
 - Each key in `preferred_nodes` gets a non-strict node-affinity rule, named after the node (`<node_prefix><key>`), that prefers that host. While the host is down the VM runs on another one; with `failback` (default `true`) it moves back once the host returns. The rule ID must be a Proxmox config ID, so a `node_prefix` with dots cannot be used with `preferred_nodes`.
 - The module makes no resource-affinity rules between VMs. A negative one is always strict in Proxmox: with as many VMs as hosts, a VM of a failed host would stay down instead of sharing a host.
-- On destroy the rule goes first, then the HA resource, then the config apply (and its reset, with `on_destroy`), then the VM. HA does not start a VM again while it is reset or deleted.
+- On destroy the rule goes first, then the HA resource, then the config apply (and its reset, with `on_destroy`), then the VM. HA does not start a VM again while it is reset or deleted. A replaced VM gets a new HA resource and rule: deleting a VM removes both in Proxmox, so they are replaced with it and not updated in place.
 - How HA places a recovered VM, and what a host reboot does to its VMs, is set for the whole Proxmox cluster in `datacenter.cfg`, not here: `crs: ha=static` places by configured memory and CPU, and `ha: shutdown_policy=migrate` migrates the VMs off a host that is shut down.
 - A VM migrated by HA is not moved back by OpenTofu: `node_name` is ignored after create. The snippet is on every host, so the VM boots wherever HA starts it.
 
@@ -260,10 +260,10 @@ ha = {
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_http"></a> [http](#provider\_http) | 3.6.3 |
-| <a name="provider_netbox"></a> [netbox](#provider\_netbox) | 5.8.0 |
-| <a name="provider_proxmox"></a> [proxmox](#provider\_proxmox) | 0.116.1 |
-| <a name="provider_talos"></a> [talos](#provider\_talos) | 0.12.0 |
+| <a name="provider_http"></a> [http](#provider\_http) | ~> 3.6 |
+| <a name="provider_netbox"></a> [netbox](#provider\_netbox) | ~> 5.8 |
+| <a name="provider_proxmox"></a> [proxmox](#provider\_proxmox) | ~> 0.116.0 |
+| <a name="provider_talos"></a> [talos](#provider\_talos) | ~> 0.12.0 |
 
 ## Modules
 

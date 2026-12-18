@@ -21,6 +21,13 @@ resource "proxmox_haresource" "this" {
   # Destroyed before the config apply, so a reset on destroy (on_destroy) does not race
   # with HA starting the VM again
   depends_on = [talos_machine_configuration_apply.this]
+
+  lifecycle {
+    # resource_id alone would be an update in place, run after the old VM is deleted. Deleting
+    # a VM removes its HA resource and empty rules in Proxmox, and the update then fails.
+    # Replaced, the HA resource goes before the old VM and comes back for the new one
+    replace_triggered_by = [proxmox_virtual_environment_vm.this[each.key].id]
+  }
 }
 
 # Non-strict: the VM prefers the host and runs on any other while that host is down.
@@ -37,6 +44,9 @@ resource "proxmox_harule" "this" {
   comment   = "${var.node_prefix}${each.key} prefers ${each.value}. Managed by OpenTofu"
 
   lifecycle {
+    # Replaced with its HA resource, for the same reason
+    replace_triggered_by = [proxmox_haresource.this[each.key].id]
+
     # The format of a Proxmox config ID. node_prefix allows dots, a rule ID does not
     precondition {
       condition     = can(regex("^[A-Za-z][A-Za-z0-9_-]+$", "${var.node_prefix}${each.key}"))
