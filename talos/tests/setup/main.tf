@@ -1,7 +1,7 @@
 # Generates real Talos secrets for config.tftest.hcl: rendering parses the certificates.
 # Nothing here needs network access or credentials.
 terraform {
-  required_version = ">= 1.8"
+  required_version = ">= 1.13"
 
   required_providers {
     talos = {

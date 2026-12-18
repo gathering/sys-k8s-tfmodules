@@ -54,16 +54,22 @@ mock_provider "proxmox" {
       id = "local:snippets/mock.yaml"
     }
   }
+}
 
-  # Every VM gets this ID, so these runs cannot tell an HA resource wired to another node's
-  # VM. One ID per node needs override_resource on an instance, which OpenTofu 1.8 rejects
-  mock_resource "proxmox_virtual_environment_vm" {
-    defaults = {
-      vm_id = 123
-    }
+# Its own VM ID for each node, so a rule wired to another node's VM shows
+override_resource {
+  target = proxmox_virtual_environment_vm.this["a"]
+  values = {
+    vm_id = 101
   }
 }
 
+override_resource {
+  target = proxmox_virtual_environment_vm.this["b"]
+  values = {
+    vm_id = 102
+  }
+}
 
 # Mocked as well: these tests are about addressing and placement, not about the rendered config
 mock_provider "talos" {
@@ -131,7 +137,7 @@ run "off_by_default" {
   }
 
   assert {
-    condition     = output.vm_ids_by_key == { a = 123, b = 123 }
+    condition     = output.vm_ids_by_key == { a = 101, b = 102 }
     error_message = "vm_ids_by_key must give the VM ID of every node by key."
   }
 }
@@ -148,8 +154,8 @@ run "ha_with_preferred_nodes" {
   }
 
   assert {
-    condition = alltrue([for r in proxmox_haresource.this : alltrue([
-      r.resource_id == "vm:123",
+    condition = alltrue([for key, r in proxmox_haresource.this : alltrue([
+      r.resource_id == "vm:${output.vm_ids_by_key[key]}",
       r.state == "started",
       r.failback == true,
       r.max_restart == null,
@@ -169,8 +175,9 @@ run "ha_with_preferred_nodes" {
       proxmox_harule.this["a"].type == "node-affinity",
       proxmox_harule.this["a"].strict == false,
       proxmox_harule.this["a"].nodes == tomap({ pve1 = 1 }),
-      proxmox_harule.this["a"].resources == toset(["vm:123"]),
+      proxmox_harule.this["a"].resources == toset(["vm:101"]),
       proxmox_harule.this["b"].nodes == tomap({ pve2 = 1 }),
+      proxmox_harule.this["b"].resources == toset(["vm:102"]),
     ])
     error_message = "Each rule must be named after its node, be a non-strict node-affinity rule for that VM, and prefer its host."
   }

@@ -141,7 +141,7 @@ Releases are git tags (`vMAJOR.MINOR.PATCH`) and are listed in [CHANGELOG.md](./
 - Each changelog entry says whether a plan is expected to show changes for unchanged inputs, and which. Anything else in the plan is a bug: stop and report it.
 - `v0.1.0` is the first release. There is no upgrade path to it from `main` before it: clusters are redeployed, see [UPGRADING.md](./UPGRADING.md).
 - A later release that requires editing module calls, or that moves or replaces resources, says so in its changelog entry and gets a section in UPGRADING.md.
-- The minimum OpenTofu version is 1.8, which has no way to deprecate a variable. A renamed or removed input is therefore an error until the module call is edited, not a warning.
+- The minimum OpenTofu version is 1.13. A variable can be marked `deprecated`, so a renamed or removed input can warn for a release before it becomes an error.
 - Run a plan against real infrastructure before moving a cluster to a new tag. The modules cannot be planned in CI.
 
 ## Prerequisites

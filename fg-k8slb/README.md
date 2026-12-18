@@ -56,7 +56,7 @@ A membership change is an in-place update of the three VIPs. The realservers are
 
 | Name | Version |
 | ---- | ------- |
-| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.8 |
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.13 |
 | <a name="requirement_fortios"></a> [fortios](#requirement\_fortios) | ~> 1.26 |
 
 ## Providers

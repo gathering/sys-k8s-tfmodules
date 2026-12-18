@@ -250,7 +250,7 @@ ha = {
 
 | Name | Version |
 | ---- | ------- |
-| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.8 |
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.13 |
 | <a name="requirement_http"></a> [http](#requirement\_http) | ~> 3.6 |
 | <a name="requirement_netbox"></a> [netbox](#requirement\_netbox) | ~> 5.8 |
 | <a name="requirement_proxmox"></a> [proxmox](#requirement\_proxmox) | ~> 0.116.0 |

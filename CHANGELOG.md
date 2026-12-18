@@ -4,7 +4,11 @@ All notable changes to these modules are listed here. Versions are git tags; pin
 
 ## v0.10.0 - 2026-12-18
 
-`talos` can put its VMs under Proxmox HA. It is off by default: a plan shows no changes for unchanged inputs.
+`talos` can put its VMs under Proxmox HA. It is off by default: a plan shows no changes for unchanged inputs. Every module now needs OpenTofu 1.13 or later.
+
+### Changed
+
+- Every module: `required_version = ">= 1.13"`, up from 1.8 (1.12 in practice for `keycloak-client`). CI tests 1.13 and the latest release. The `talos` tests override single resource instances, which OpenTofu before 1.13 rejects.
 
 ### Added
 

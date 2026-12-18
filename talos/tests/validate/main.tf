@@ -2,7 +2,7 @@
 # The talos provider renders a config without validating it: a patch that Talos rejects
 # on the node renders fine. Needs talosctl on the PATH.
 terraform {
-  required_version = ">= 1.8"
+  required_version = ">= 1.13"
 
   # Not used here. Without them the mock_provider blocks of the test file resolve to
   # hashicorp/netbox and hashicorp/proxmox for this module
