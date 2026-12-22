@@ -7,6 +7,12 @@ All notable changes to these modules are listed here. Versions are git tags; pin
 ### Added
 
 - `talos`: variable `netbox_tags`, the names of the Netbox tags on the VMs. The tags must exist in Netbox. Defaults to none, so a plan shows no changes for unchanged inputs. Tested with mocked providers; not applied to a running cluster.
+- `talos`: variable `api_vip_enabled`. The control planes hold `cluster_ip` themselves, as a layer 2 VIP of Talos, so the Kubernetes API needs no load balancer. `cluster_ip` must then be a free address in `netbox_node_prefix`: the module registers it in Netbox, with the DNS name `api_vip_dns_name`, by default `api.<cluster_name>.<domain_name>`. Needs Talos 1.15 or later: on 1.14 an IPv6 VIP does not fail over reliably ([siderolabs/talos#14945](https://github.com/siderolabs/talos/issues/14945)). `talosconfig` has the node addresses as endpoints. `api_vip_link` names the interface when the VMs have more than one. Off by default, so a plan shows no changes for unchanged inputs. See the [README](./talos/README.md#api-address-without-a-load-balancer). Rendering is tested and passes `talosctl validate`; not applied to a running cluster.
+
+### Fixed
+
+- `talos`: changing `template_vm_id`, `template_node_name` or `datastore` no longer replaces every VM of the pool, which on the control planes loses etcd. The clone settings only matter when a VM is created and are now ignored afterwards. A changed `datastore` now moves the disk of a stopped VM and fails the apply for a running one. A plan shows no changes for unchanged inputs. Read from the source of provider 0.116.1; not applied to a running cluster.
+- `talos`: a worker pool refuses to create or change its VMs when one of its nodes has the address `cluster_ip`.
 
 ## v0.10.0 - 2026-12-18
 

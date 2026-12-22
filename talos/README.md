@@ -57,7 +57,9 @@ By default the machine config snippet is uploaded to every Proxmox host the API 
 - `proxmox_online_only = true` skips offline hosts when placing new VMs. The snippet still goes to every host.
 - `proxmox_nodes = ["pve1", "pve2"]` pins both the snippet hosts and the placement order, and the module no longer asks Proxmox for its hosts. The list must be known at plan time, so write it out instead of deriving it from a resource.
 
-Neither moves an existing VM: `node_name` is ignored after create, so VMs can be migrated freely, by hand or by HA (see [Proxmox HA](#proxmox-ha)). A VM does need the snippet on the host it starts on. Removing a host from `proxmox_nodes` deletes the snippet there, and a VM on that host then fails its next start, so only leave out hosts that run no nodes of the pool and are not migration targets.
+A new template (`template_vm_id`, `template_node_name`) is for new VMs only: existing ones are upgraded with `talosctl upgrade`. Changing `datastore` does concern existing VMs: the provider moves the disk of a stopped VM, and fails the apply for a running one.
+
+Neither host setting moves an existing VM: `node_name` is ignored after create, so VMs can be migrated freely, by hand or by HA (see [Proxmox HA](#proxmox-ha)). A VM does need the snippet on the host it starts on. Removing a host from `proxmox_nodes` deletes the snippet there, and a VM on that host then fails its next start, so only leave out hosts that run no nodes of the pool and are not migration targets.
 
 ## Node prefix and gateway
 
@@ -69,6 +71,33 @@ Node addresses are allocated from the Netbox prefix given in one of two ways:
 Do not switch an existing pool between the two unless both give the same id: a different id replaces the addresses.
 
 `gateway` defaults to host 1 of `netbox_node_prefix`. It is part of the VM's cloud-init data, so changing it only affects VMs created afterwards.
+
+## API address without a load balancer
+
+By default `cluster_ip` is the address of a load balancer outside the module, such as `fg-k8slb`. With `api_vip_enabled = true` the control planes hold the address themselves, as a [layer 2 VIP of Talos](https://docs.siderolabs.com/talos/v1.14/networking/vip):
+
+```hcl
+cluster_ip         = "2001:db8::ffff" # a free address in netbox_node_prefix
+netbox_node_prefix = "2001:db8::/64"
+talos_version      = "v1.15.0"
+api_vip_enabled    = true
+```
+
+- **It needs Talos 1.15 or later on every control plane.** On 1.14 an IPv6 VIP does not fail over reliably: Talos does not announce the move, so neighbours can keep sending to the old node, and the node that holds the VIP uses it as the source of its own connections, which break when it moves ([siderolabs/talos#14945](https://github.com/siderolabs/talos/issues/14945)). The module rejects a `talos_version` before 1.15, but that is only the format of the config: it cannot see what the nodes run.
+- `cluster_ip` must be in `netbox_node_prefix`, and all control planes in the same layer 2 network.
+- The module registers the address in Netbox, with the DNS name `api_vip_dns_name` (default `api.<cluster_name>.<domain_name>`), before Netbox hands out the addresses of the control planes. It is on no interface there, because it moves between the nodes. The module makes no forward record for the name: use `dns-records`, and `extra_cert_sans` to have the name in the certificates.
+- An address that is in Netbox already must be imported, or removed there first: `tofu import 'module.controlplane.netbox_ip_address.this[0]' <Netbox ID>`.
+- Choose an address well above the node addresses: Netbox hands out the lowest free one, and a worker pool in the same apply does not wait for the registration. No VM of a pool is created or changed when one of its nodes has the address.
+- Netbox rejects an address it already has when it enforces unique addresses (`ENFORCE_GLOBAL_UNIQUE`). The prefix must not be in a VRF: the module registers the address in the global table.
+- It is failover, not load balancing: Talos elects one control plane through etcd, and that one gets all the traffic to the address. The address comes up after the bootstrap, once etcd runs.
+- When the node shuts down cleanly the address moves almost at once; when it fails, that takes up to about a minute.
+- `talosconfig` gets the addresses of the control planes as endpoints instead of `cluster_ip`: the VIP is gone when etcd or kube-apiserver is down, which is when the Talos API is needed. Whoever uses `talosctl` needs access to the nodes on tcp/50000.
+- The VIP goes on the only physical interface of the VM, through a link alias `net0`. When the template gives the VMs more than one, set `api_vip_link` to the name of the right one, or no node takes the address.
+- Set it on the control-plane pool. A worker pool ignores it.
+- On a cluster that uses a load balancer now, `cluster_ip` cannot be on the load balancer and the nodes at once: take it off the load balancer first. The API cannot be reached on it in between.
+- Moving to another `cluster_ip`, because the old one is not in `netbox_node_prefix`, changes more. It is the issuer of the service account tokens, so pods, the CNI included, can get 401 from the API until their token is refreshed or they are restarted. The `kubeconfig` output keeps the old address until it is replaced: `tofu apply -replace='module.controlplane.talos_cluster_kubeconfig.this[0]'`. Neither was tried on a cluster; a new cluster is the safer way.
+
+This is read from the Talos docs and the source of 1.15.0-rc.0, and the rendered config passes `talosctl validate`; it has not been run on a cluster.
 
 ## Snippet name
 
@@ -213,6 +242,8 @@ The config is the one Talos generates for `talos_version`, with one patch per co
 | `KubeControllerManagerConfig` | control planes | `extraArgs.bind-address`: `controller_manager_bind_address` |
 | `KubeSchedulerConfig` | control planes | `extraArgs.bind-address`: `scheduler_bind_address` |
 | `KubeAuthenticationConfig` | control planes | OIDC, with `oidc` |
+| `LinkAliasConfig` | control planes | with `api_vip_enabled` and no `api_vip_link`: the alias `net0` for the only physical interface |
+| `Layer2VIPConfig` | control planes | with `api_vip_enabled`: `cluster_ip` on `net0` or `api_vip_link` |
 | `KubeInlineManifestConfig` | control planes | the OIDC binding, then `talos_inline_manifests` |
 
 KubePrism is on, on port 7445: the Talos default.
@@ -260,10 +291,10 @@ ha = {
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_http"></a> [http](#provider\_http) | ~> 3.6 |
-| <a name="provider_netbox"></a> [netbox](#provider\_netbox) | ~> 5.8 |
-| <a name="provider_proxmox"></a> [proxmox](#provider\_proxmox) | ~> 0.116.0 |
-| <a name="provider_talos"></a> [talos](#provider\_talos) | ~> 0.12.0 |
+| <a name="provider_http"></a> [http](#provider\_http) | 3.6.3 |
+| <a name="provider_netbox"></a> [netbox](#provider\_netbox) | 5.8.0 |
+| <a name="provider_proxmox"></a> [proxmox](#provider\_proxmox) | 0.116.1 |
+| <a name="provider_talos"></a> [talos](#provider\_talos) | 0.12.0 |
 
 ## Modules
 
@@ -275,6 +306,7 @@ No modules.
 | ---- | ---- |
 | [netbox_available_ip_address.this](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/resources/available_ip_address) | resource |
 | [netbox_interface.this](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/resources/interface) | resource |
+| [netbox_ip_address.this](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/resources/ip_address) | resource |
 | [netbox_primary_ip.this](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/resources/primary_ip) | resource |
 | [netbox_virtual_machine.this](https://registry.terraform.io/providers/e-breuninger/netbox/latest/docs/resources/virtual_machine) | resource |
 | [proxmox_haresource.this](https://registry.terraform.io/providers/bpg/proxmox/latest/docs/resources/haresource) | resource |
@@ -298,8 +330,11 @@ No modules.
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_agent_enabled"></a> [agent\_enabled](#input\_agent\_enabled) | Enable the QEMU guest agent. The template needs the qemu-guest-agent extension, otherwise every VM create waits for the agent timeout | `bool` | `true` | no |
 | <a name="input_allow_scheduling_on_control_planes"></a> [allow\_scheduling\_on\_control\_planes](#input\_allow\_scheduling\_on\_control\_planes) | Allow scheduling on control planes | `bool` | `false` | no |
+| <a name="input_api_vip_dns_name"></a> [api\_vip\_dns\_name](#input\_api\_vip\_dns\_name) | DNS name of `cluster_ip` in Netbox, with `api_vip_enabled`. Defaults to `api.<cluster_name>.<domain_name>` | `string` | `null` | no |
+| <a name="input_api_vip_enabled"></a> [api\_vip\_enabled](#input\_api\_vip\_enabled) | Let the control planes hold `cluster_ip` themselves, as a Talos layer 2 VIP, so the Kubernetes API needs no load balancer. Needs Talos 1.15 or later on the nodes, and `talos_version` set to it. One control plane has the address at a time. The address is registered in Netbox, so it must not be there already, see the README. `talosconfig` then has the node addresses as endpoints. A worker pool ignores it | `bool` | `false` | no |
+| <a name="input_api_vip_link"></a> [api\_vip\_link](#input\_api\_vip\_link) | Network interface the VIP of `api_vip_enabled` goes on. Null takes the node's only physical interface, whatever its name. Set it when the template gives the VMs more than one | `string` | `null` | no |
 | <a name="input_apply_mode"></a> [apply\_mode](#input\_apply\_mode) | How config changes are applied to existing nodes: `auto`, `reboot`, `no_reboot`, `staged` or `staged_if_needing_reboot`. The default stages a change that needs a reboot instead of rebooting the node, see the README | `string` | `"staged_if_needing_reboot"` | no |
-| <a name="input_cluster_ip"></a> [cluster\_ip](#input\_cluster\_ip) | IPv6 LB IP to cluster | `string` | n/a | yes |
+| <a name="input_cluster_ip"></a> [cluster\_ip](#input\_cluster\_ip) | IPv6 LB IP to cluster. The address of a load balancer outside the module, or with `api_vip_enabled` a free address in `netbox_node_prefix` that the control planes hold themselves | `string` | n/a | yes |
 | <a name="input_cluster_name"></a> [cluster\_name](#input\_cluster\_name) | Cluster Name | `string` | n/a | yes |
 | <a name="input_controller_manager_bind_address"></a> [controller\_manager\_bind\_address](#input\_controller\_manager\_bind\_address) | Address kube-controller-manager serves `/metrics` and its health endpoints on, over HTTPS on port 10257 (`bind-address`), for Prometheus to scrape. The default `::` is every address, IPv6 included; `0.0.0.0` is every IPv4 address. `null` leaves it to Talos, which binds to 127.0.0.1. Only applied through control planes | `string` | `"::"` | no |
 | <a name="input_cores"></a> [cores](#input\_cores) | Number of CPU Cores per node | `number` | `2` | no |

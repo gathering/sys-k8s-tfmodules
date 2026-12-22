@@ -126,7 +126,10 @@ resource "proxmox_virtual_environment_vm" "this" {
   }
 
   lifecycle {
+    # clone only matters when the VM is created. Any change to it replaces the VM, so a new
+    # template would replace every node of the pool at once
     ignore_changes = [
+      clone,
       node_name,
       started,
       initialization
@@ -135,6 +138,16 @@ resource "proxmox_virtual_environment_vm" "this" {
     precondition {
       condition     = length(local.placement_nodes) > 0
       error_message = "No Proxmox host to place VMs on: proxmox_online_only is set and no host is online."
+    }
+
+    # Turned on for an existing pool, a node can have the VIP already. A worker can get it
+    # on the first apply too: nothing orders its address after the VIP. The one node of a
+    # cluster without a load balancer may have cluster_ip, so a control plane is only
+    # checked with the VIP on. cidrhost writes the addresses the same way before they are
+    # compared
+    precondition {
+      condition     = local.api_vip || var.type == "worker" ? !contains([for ip in concat(local.node_ips, local.api_vip ? [local.gateway] : []) : cidrhost("${ip}/128", 0)], cidrhost("${var.cluster_ip}/128", 0)) : true
+      error_message = "cluster_ip ${var.cluster_ip} is also the address of a node or the gateway. It must be an address of its own: choose a free one, well above the node addresses."
     }
   }
 }

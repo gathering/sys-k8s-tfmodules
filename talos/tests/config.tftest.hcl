@@ -1165,6 +1165,476 @@ run "talos_version_without_a_patch_version" {
   }
 }
 
+run "api_vip_is_off_by_default" {
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "controlplane"
+  }
+
+  assert {
+    condition     = length([for d in split("\n---\n", data.talos_machine_configuration.this.machine_configuration) : yamldecode(d) if startswith(d, "apiVersion: v1alpha1\nkind: Layer2VIPConfig\n")]) == 0 && length([for d in split("\n---\n", data.talos_machine_configuration.this.machine_configuration) : yamldecode(d) if startswith(d, "apiVersion: v1alpha1\nkind: LinkAliasConfig\n")]) == 0
+    error_message = "Without api_vip_enabled the control planes must not take cluster_ip."
+  }
+
+  assert {
+    condition     = yamldecode(nonsensitive(output.talosconfig)).contexts["test"].endpoints == ["2001:db8::1"]
+    error_message = "With a load balancer the talosconfig must point at cluster_ip."
+  }
+
+  assert {
+    condition     = length(netbox_ip_address.this) == 0
+    error_message = "The address of a load balancer is not registered in Netbox by this module."
+  }
+}
+
+run "api_vip" {
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "controlplane"
+    cluster_ip                 = "2001:db8:0:1::10"
+    api_vip_enabled            = true
+    talos_version              = "v1.15.0"
+  }
+
+  assert {
+    condition     = [for d in [for d in split("\n---\n", data.talos_machine_configuration.this.machine_configuration) : yamldecode(d) if startswith(d, "apiVersion: v1alpha1\nkind: Layer2VIPConfig\n")] : [d.name, d.link]] == [["2001:db8:0:1::10", "net0"]]
+    error_message = "The control planes must hold cluster_ip, on the aliased interface."
+  }
+
+  assert {
+    condition     = length([for d in split("\n---\n", data.talos_machine_configuration.this.machine_configuration) : yamldecode(d) if startswith(d, "apiVersion: v1alpha1\nkind: LinkAliasConfig\n")]) == 1 && [for d in split("\n---\n", data.talos_machine_configuration.this.machine_configuration) : yamldecode(d) if startswith(d, "apiVersion: v1alpha1\nkind: LinkAliasConfig\n")][0].name == "net0"
+    error_message = "The only interface must get the alias the VIP refers to."
+  }
+
+  assert {
+    condition     = yamldecode(nonsensitive(output.talosconfig)).contexts["test"].endpoints == ["2001:db8:0:1::abcd"]
+    error_message = "The talosconfig must point at the nodes: the VIP is gone when etcd is down."
+  }
+
+  assert {
+    condition     = [for ip in netbox_ip_address.this : [ip.ip_address, ip.status, ip.dns_name]] == [["2001:db8:0:1::10/64", "active", "api.test.gathering.systems"]]
+    error_message = "The VIP must be registered in Netbox."
+  }
+}
+
+run "validate_api_vip" {
+  module {
+    source = "./tests/validate"
+  }
+
+  variables {
+    machine_configuration = run.api_vip.machine_configuration
+  }
+}
+
+run "api_vip_link" {
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "controlplane"
+    cluster_ip                 = "2001:db8:0:1::10"
+    api_vip_enabled            = true
+    talos_version              = "v1.15.0"
+    api_vip_link               = "ens18"
+  }
+
+  assert {
+    condition     = [for d in split("\n---\n", data.talos_machine_configuration.this.machine_configuration) : yamldecode(d) if startswith(d, "apiVersion: v1alpha1\nkind: Layer2VIPConfig\n")][*].link == ["ens18"] && length([for d in split("\n---\n", data.talos_machine_configuration.this.machine_configuration) : yamldecode(d) if startswith(d, "apiVersion: v1alpha1\nkind: LinkAliasConfig\n")]) == 0
+    error_message = "With api_vip_link the VIP must go on that interface, without an alias."
+  }
+}
+
+run "api_vip_is_registered_as_netbox_writes_it" {
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "controlplane"
+    cluster_ip                 = "2001:DB8:0:1:0::10"
+    api_vip_enabled            = true
+    talos_version              = "v1.15.0"
+  }
+
+  assert {
+    condition     = netbox_ip_address.this[0].ip_address == "2001:db8:0:1::10/64"
+    error_message = "Written another way than Netbox returns it, the address would show a change on every plan."
+  }
+}
+
+run "api_vip_dns_name_is_checked" {
+  command = plan
+
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "controlplane"
+    cluster_ip                 = "2001:db8:0:1::10"
+    cluster_name               = "my cluster"
+    api_vip_enabled            = true
+    talos_version              = "v1.15.0"
+  }
+
+  expect_failures = [netbox_ip_address.this]
+}
+
+run "api_vip_not_on_workers" {
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "worker"
+    cluster_ip                 = "2001:db8:0:1::10"
+    api_vip_enabled            = true
+  }
+
+  assert {
+    condition     = length([for d in split("\n---\n", data.talos_machine_configuration.this.machine_configuration) : yamldecode(d) if startswith(d, "apiVersion: v1alpha1\nkind: Layer2VIPConfig\n")]) == 0 && length([for d in split("\n---\n", data.talos_machine_configuration.this.machine_configuration) : yamldecode(d) if startswith(d, "apiVersion: v1alpha1\nkind: LinkAliasConfig\n")]) == 0
+    error_message = "Workers must not take the VIP."
+  }
+
+  assert {
+    condition     = length(netbox_ip_address.this) == 0
+    error_message = "A worker pool must not register the VIP: the control-plane pool does."
+  }
+}
+
+run "api_vip_must_be_in_the_node_prefix" {
+  command = plan
+
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "controlplane"
+    api_vip_enabled            = true
+    talos_version              = "v1.15.0"
+  }
+
+  expect_failures = [var.api_vip_enabled]
+}
+
+run "api_vip_needs_talos_1_15" {
+  command = plan
+
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "controlplane"
+    api_vip_enabled            = true
+    cluster_ip                 = "2001:db8:0:1::10"
+    talos_version              = "v1.14.9"
+  }
+
+  expect_failures = [var.api_vip_enabled]
+}
+
+run "api_vip_dns_name" {
+  command = plan
+
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "controlplane"
+    api_vip_enabled            = true
+    cluster_ip                 = "2001:db8:0:1::10"
+    talos_version              = "v1.15.0"
+    api_vip_dns_name           = "k8s.example.org"
+  }
+
+  assert {
+    condition     = netbox_ip_address.this[0].dns_name == "k8s.example.org"
+    error_message = "api_vip_dns_name must replace the default DNS name."
+  }
+}
+
+run "api_vip_is_ignored_on_workers_in_another_prefix" {
+  command = plan
+
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "worker"
+    api_vip_enabled            = true
+    talos_version              = "v1.14.2"
+  }
+
+  assert {
+    condition     = length(netbox_ip_address.this) == 0
+    error_message = "A worker pool must ignore api_vip_enabled, in another prefix too."
+  }
+}
+
+run "worker_must_not_have_cluster_ip" {
+  command = plan
+
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "worker"
+    cluster_ip                 = "2001:db8:0:1::abcd"
+    talos_version              = "v1.14.2"
+  }
+
+  expect_failures = [proxmox_virtual_environment_vm.this]
+}
+
+run "a_single_node_may_have_cluster_ip" {
+  command = plan
+
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "controlplane"
+    cluster_ip                 = "2001:db8:0:1::abcd"
+    talos_version              = "v1.14.2"
+  }
+
+  assert {
+    condition     = length(netbox_ip_address.this) == 0
+    error_message = "Without the VIP, cluster_ip may be the address of the only control plane."
+  }
+}
+
+# The node address is in the state of the runs before, so the plan already fails
+run "api_vip_must_not_be_a_node_address" {
+  command = plan
+
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "controlplane"
+    cluster_ip                 = "2001:db8:0:1:0::ABCD"
+    api_vip_enabled            = true
+    talos_version              = "v1.15.0"
+  }
+
+  expect_failures = [proxmox_virtual_environment_vm.this]
+}
+
+run "api_vip_must_not_be_the_gateway" {
+  command = plan
+
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "controlplane"
+    cluster_ip                 = "2001:db8:0:1::1"
+    api_vip_enabled            = true
+    talos_version              = "v1.15.0"
+  }
+
+  expect_failures = [proxmox_virtual_environment_vm.this]
+}
+
 # Every option the module has that changes the config of a control plane, for the
 # validation below
 run "controlplane_with_everything" {

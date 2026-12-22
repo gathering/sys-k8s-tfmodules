@@ -172,9 +172,45 @@ variable "talos_client_configuration" {
 }
 
 variable "cluster_ip" {
-  description = "IPv6 LB IP to cluster"
+  description = "IPv6 LB IP to cluster. The address of a load balancer outside the module, or with `api_vip_enabled` a free address in `netbox_node_prefix` that the control planes hold themselves"
   type        = string
   nullable    = false
+}
+
+variable "api_vip_enabled" {
+  description = "Let the control planes hold `cluster_ip` themselves, as a Talos layer 2 VIP, so the Kubernetes API needs no load balancer. Needs Talos 1.15 or later on the nodes, and `talos_version` set to it. One control plane has the address at a time. The address is registered in Netbox, so it must not be there already, see the README. `talosconfig` then has the node addresses as endpoints. A worker pool ignores it"
+  type        = bool
+  default     = false
+  nullable    = false
+
+  validation {
+    condition     = var.type == "controlplane" && var.api_vip_enabled ? try(cidrhost("${var.cluster_ip}/${split("/", var.netbox_node_prefix)[1]}", 0) == cidrhost(var.netbox_node_prefix, 0), false) : true
+    error_message = "With api_vip_enabled, cluster_ip must be an address in netbox_node_prefix: a layer 2 VIP only works in the network of the nodes."
+  }
+
+  # Before 1.15 Talos does not announce an IPv6 VIP that moves, and the node that holds it uses
+  # it as the source of its own connections: https://github.com/siderolabs/talos/issues/14945
+  validation {
+    condition     = var.type == "controlplane" && var.api_vip_enabled ? can(regex("^v?(1\\.(1[5-9]|[2-9][0-9])|[2-9])(\\.|$)", var.talos_version)) : true
+    error_message = "api_vip_enabled needs talos_version v1.15 or later, and nodes that run it: an IPv6 VIP does not fail over reliably on Talos 1.14."
+  }
+}
+
+variable "api_vip_dns_name" {
+  description = "DNS name of `cluster_ip` in Netbox, with `api_vip_enabled`. Defaults to `api.<cluster_name>.<domain_name>`"
+  type        = string
+  default     = null
+}
+
+variable "api_vip_link" {
+  description = "Network interface the VIP of `api_vip_enabled` goes on. Null takes the node's only physical interface, whatever its name. Set it when the template gives the VMs more than one"
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.api_vip_link != ""
+    error_message = "api_vip_link must be the name of an interface, or null."
+  }
 }
 
 variable "extra_cert_sans" {
