@@ -121,6 +121,13 @@ variable "netbox_device_role_name" {
   nullable    = false
 }
 
+variable "netbox_tags" {
+  description = "Names of the Netbox tags on the VMs. The tags must exist in Netbox"
+  type        = set(string)
+  default     = []
+  nullable    = false
+}
+
 variable "device_networkcard_name" {
   description = "Netbox nic name"
   type        = string

@@ -25,6 +25,7 @@ resource "netbox_virtual_machine" "this" {
   disk_size_mb = var.disk * 1024
   memory_mb    = var.memory
   vcpus        = var.cores
+  tags         = var.netbox_tags
 }
 
 resource "netbox_interface" "this" {

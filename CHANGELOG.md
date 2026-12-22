@@ -2,6 +2,12 @@
 
 All notable changes to these modules are listed here. Versions are git tags; pin module sources with `?ref=<tag>`.
 
+## Unreleased
+
+### Added
+
+- `talos`: variable `netbox_tags`, the names of the Netbox tags on the VMs. The tags must exist in Netbox. Defaults to none, so a plan shows no changes for unchanged inputs. Tested with mocked providers; not applied to a running cluster.
+
 ## v0.10.0 - 2026-12-18
 
 `talos` can put its VMs under Proxmox HA. It is off by default: a plan shows no changes for unchanged inputs. Every module now needs OpenTofu 1.13 or later.
