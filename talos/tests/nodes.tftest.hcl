@@ -155,6 +155,7 @@ run "defaults" {
       proxmox_virtual_environment_vm.this["a"].tags == tolist(["kubernetes", "terraform"]),
       proxmox_virtual_environment_vm.this["a"].description == "Talos worker node of Kubernetes cluster test. Managed by OpenTofu: changes made here are overwritten.",
       proxmox_virtual_environment_file.this["pve1"].datastore_id == "local",
+      length(netbox_virtual_machine.this["a"].tags) == 0,
     ])
     error_message = "A default differs from the value used at The Gathering."
   }
@@ -191,6 +192,19 @@ run "apply_mode_and_on_destroy" {
   assert {
     condition     = talos_machine_configuration_apply.this["a"].on_destroy == { graceful = true, reset = true, reboot = false }
     error_message = "on_destroy must reach the config apply, with unset keys at their defaults."
+  }
+}
+
+run "netbox_tags" {
+  command = plan
+
+  variables {
+    netbox_tags = ["ping", "node-exporter"]
+  }
+
+  assert {
+    condition     = alltrue([for vm in netbox_virtual_machine.this : vm.tags == toset(["ping", "node-exporter"])])
+    error_message = "netbox_tags must reach every Netbox VM."
   }
 }
 
