@@ -1635,6 +1635,204 @@ run "api_vip_must_not_be_the_gateway" {
   expect_failures = [proxmox_virtual_environment_vm.this]
 }
 
+# Labels per node. The config of the pool does not have them: they are a patch on the config
+# apply. The validate runs patch the config like the apply does, with the patch of node a
+run "no_node_labels_by_default" {
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "worker"
+    node_keys                  = ["a", "b"]
+  }
+
+  assert {
+    condition     = alltrue([for apply in talos_machine_configuration_apply.this : apply.config_patches == null])
+    error_message = "Without node_labels no node may get a patch: the plan would show a change."
+  }
+}
+
+run "node_labels_on_control_planes" {
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "controlplane"
+    node_keys                  = ["a", "b"]
+    node_labels = {
+      a = { "topology.kubernetes.io/region" = "r1", "topology.kubernetes.io/zone" = "pve1" }
+      b = { "topology.kubernetes.io/region" = "r1", "topology.kubernetes.io/zone" = "pve2" }
+    }
+  }
+
+  assert {
+    condition     = { for key, apply in talos_machine_configuration_apply.this : key => [for patch in apply.config_patches : yamldecode(patch)] } == { for key, zone in { a = "pve1", b = "pve2" } : key => [{ apiVersion = "v1alpha1", kind = "KubeNodeConfig", labels = { "topology.kubernetes.io/region" = "r1", "topology.kubernetes.io/zone" = zone } }] }
+    error_message = "Each node must get its own labels and no others."
+  }
+
+  assert {
+    condition     = !strcontains(data.talos_machine_configuration.this.machine_configuration, "topology.kubernetes.io")
+    error_message = "The config of the pool must not have the labels of one node."
+  }
+}
+
+run "validate_node_labels_on_control_planes" {
+  module {
+    source = "./tests/validate"
+  }
+
+  variables {
+    machine_configuration = run.node_labels_on_control_planes.machine_configuration
+    config_patches        = ["apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  topology.kubernetes.io/region: r1\n  topology.kubernetes.io/zone: pve1\n"]
+    expected_labels = {
+      "node-role.kubernetes.io/control-plane"                   = ""
+      "node.kubernetes.io/exclude-from-external-load-balancers" = ""
+      "topology.kubernetes.io/region"                           = "r1"
+      "topology.kubernetes.io/zone"                             = "pve1"
+    }
+  }
+}
+
+run "node_labels_on_workers" {
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "worker"
+    node_keys                  = ["a", "b"]
+    node_labels = {
+      a = { "topology.kubernetes.io/region" = "r1", "topology.kubernetes.io/zone" = "pve1" }
+      b = { "topology.kubernetes.io/region" = "r1", "topology.kubernetes.io/zone" = "pve2" }
+    }
+  }
+
+  assert {
+    condition     = { for key, apply in talos_machine_configuration_apply.this : key => [for patch in apply.config_patches : yamldecode(patch)] } == { for key, zone in { a = "pve1", b = "pve2" } : key => [{ apiVersion = "v1alpha1", kind = "KubeNodeConfig", labels = { "topology.kubernetes.io/region" = "r1", "topology.kubernetes.io/zone" = zone } }] }
+    error_message = "Each node must get its own labels and no others."
+  }
+
+  assert {
+    condition     = !strcontains(data.talos_machine_configuration.this.machine_configuration, "topology.kubernetes.io")
+    error_message = "The config of the pool must not have the labels of one node."
+  }
+}
+
+run "validate_node_labels_on_workers" {
+  module {
+    source = "./tests/validate"
+  }
+
+  variables {
+    machine_configuration = run.node_labels_on_workers.machine_configuration
+    config_patches        = ["apiVersion: v1alpha1\nkind: KubeNodeConfig\nlabels:\n  topology.kubernetes.io/region: r1\n  topology.kubernetes.io/zone: pve1\n"]
+    expected_labels = {
+      "topology.kubernetes.io/region" = "r1"
+      "topology.kubernetes.io/zone"   = "pve1"
+    }
+  }
+}
+
+run "node_labels_on_one_node" {
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "worker"
+    node_keys                  = ["a", "b"]
+    node_labels                = { a = { "topology.kubernetes.io/zone" = "pve1" }, b = {} }
+  }
+
+  assert {
+    condition     = length(talos_machine_configuration_apply.this["a"].config_patches) == 1 && talos_machine_configuration_apply.this["b"].config_patches == null
+    error_message = "Only a node with labels may get a patch."
+  }
+}
+
+run "node_labels_needs_a_node_of_the_pool" {
+  command = plan
+
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "worker"
+    node_keys                  = ["a", "b"]
+    node_labels                = { c = { "topology.kubernetes.io/zone" = "pve1" } }
+  }
+
+  expect_failures = [var.node_labels]
+}
+
 # Every option the module has that changes the config of a control plane, for the
 # validation below
 run "controlplane_with_everything" {

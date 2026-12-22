@@ -24,6 +24,53 @@ variable "machine_configuration" {
   sensitive   = true
 }
 
+variable "config_patches" {
+  description = "Patches of one node's config apply, applied before the validation"
+  type        = list(string)
+  default     = []
+  nullable    = false
+}
+
+variable "expected_labels" {
+  description = "Every label the KubeNodeConfig of the patched config must have, and no others. Null checks none"
+  type        = map(string)
+  default     = null
+}
+
+locals {
+  check_labels = var.expected_labels == null ? "" : join("\n", sort([for k, v in var.expected_labels : trimspace("${k}: ${v}")]))
+}
+
+# talosctl patches with the same library as Talos and the provider
+resource "terraform_data" "patched" {
+  count = length(var.config_patches) > 0 ? 1 : 0
+
+  input            = { config = nonsensitive(var.machine_configuration), patches = join("\n---\n", var.config_patches), labels = local.check_labels }
+  triggers_replace = [nonsensitive(var.machine_configuration), var.config_patches, local.check_labels]
+
+  provisioner "local-exec" {
+    interpreter = ["/bin/sh", "-c"]
+    command     = <<-EOT
+      set -eu
+      dir=$(mktemp -d)
+      trap 'rm -f "$dir/config" "$dir/patch" "$dir/out"; rmdir "$dir"' EXIT
+      printf '%s' "$MACHINE_CONFIGURATION" > "$dir/config"
+      printf '%s\n' "$PATCHES" > "$dir/patch"
+      talosctl machineconfig patch "$dir/config" --patch "@$dir/patch" --output "$dir/out"
+      talosctl validate --mode metal --strict --config "$dir/out"
+      [ -n "$LABELS" ] || exit 0
+      labels=$(awk '/^---/ { node = 0; in_labels = 0 } /^kind: KubeNodeConfig$/ { node = 1 } /^[^ ]/ { in_labels = 0 } node && in_labels { sub(/^ +/, ""); gsub(/"/, ""); sub(/ +$/, ""); print } node && /^labels:/ { in_labels = 1 }' "$dir/out" | LC_ALL=C sort)
+      [ "$labels" = "$LABELS" ] || { printf 'labels:\n%s\nexpected:\n%s\n' "$labels" "$LABELS"; exit 1; }
+    EOT
+
+    environment = {
+      MACHINE_CONFIGURATION = self.input.config
+      PATCHES               = self.input.patches
+      LABELS                = self.input.labels
+    }
+  }
+}
+
 resource "terraform_data" "validate" {
   # The config holds the test secrets of the setup module only. Left sensitive, it would
   # hide what talosctl prints, which is the reason the validation failed

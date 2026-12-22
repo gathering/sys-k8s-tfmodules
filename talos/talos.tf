@@ -251,6 +251,12 @@ resource "talos_machine_configuration_apply" "this" {
   node                        = split("/", netbox_available_ip_address.this[each.key].ip_address)[0]
   apply_mode                  = var.apply_mode
 
+  # What differs per node: the config itself is shared by the pool. The patch adds to the
+  # labels Talos generates. Null and not an empty list, so a node without labels plans no change
+  config_patches = length(lookup(var.node_labels, each.key, {})) == 0 ? null : [
+    yamlencode({ apiVersion = "v1alpha1", kind = "KubeNodeConfig", labels = var.node_labels[each.key] }),
+  ]
+
   # Spelled out: the provider fails on an object that is unknown as a whole, which a
   # variable is during validate
   on_destroy = {

@@ -49,6 +49,18 @@ variable "node_keys" {
   }
 }
 
+variable "node_labels" {
+  description = "Kubernetes labels per node: node key => labels. Every key must be in `node_keys`. Set at the config apply of the node, not at boot. On workers only labels that NodeRestriction lets a node set on itself, see the README"
+  type        = map(map(string))
+  default     = {}
+  nullable    = false
+
+  validation {
+    condition     = alltrue([for key in keys(var.node_labels) : contains(var.node_keys, key)])
+    error_message = "Every key in node_labels must be in node_keys."
+  }
+}
+
 variable "cores" {
   description = "Number of CPU Cores per node"
   type        = number

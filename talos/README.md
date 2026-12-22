@@ -50,6 +50,26 @@ A complete cluster with all five modules is in [`examples/full-cluster`](../exam
 - Bootstrap and kubeconfig go to the first node in `node_keys`. Removing that node or putting another one first updates `talos_machine_bootstrap` and `talos_cluster_kubeconfig` in place to the new first node. For the bootstrap that only records the new address; nothing is bootstrapped again (read in the source of talos provider 0.12.0, not run against a cluster).
 - A worker pool may be empty (`node_keys = []`); it then creates nothing, not even the snippet. Do not empty a control-plane pool; remove the module instead.
 
+## Node labels
+
+`node_labels` sets Kubernetes labels on single nodes, by node key. The Proxmox CSI plugin, for example, needs the region and the zone of every node, where the zone is the Proxmox host the VM is on:
+
+```hcl
+node_keys     = ["a", "b"]
+proxmox_nodes = ["pve1", "pve2"]
+node_labels = {
+  a = { "topology.kubernetes.io/region" = "my-pve", "topology.kubernetes.io/zone" = "pve1" }
+  b = { "topology.kubernetes.io/region" = "my-pve", "topology.kubernetes.io/zone" = "pve2" }
+}
+```
+
+- The labels are a patch on the config apply of the node. They are not in the snippet, which the whole pool shares, so a new node gets them at its first config apply and not at boot. The `machine_configuration` and `config_patches` outputs do not have them either.
+- They are added to the labels Talos sets itself, such as `node-role.kubernetes.io/control-plane`.
+- The module does not follow a VM that moves to another host, by hand or by [HA](#proxmox-ha): change the zone in `node_labels` as well.
+- On a worker Talos sets the labels with the rights of the node itself, so only labels that [NodeRestriction](https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#noderestriction) allows work there. The two topology labels are allowed; `node-role.kubernetes.io/...` is not.
+- Talos does not overwrite a label that something else already gave another value, by hand or by a cloud controller: remove that label from the node first. A label taken out of `node_labels` is removed from the node.
+- Every key must be in `node_keys`: give each pool its own map.
+
 ## Placement
 
 By default the machine config snippet is uploaded to every Proxmox host the API returns, and node N of `node_keys` is created on host N in API order, wrapping around when the pool is larger than the host count. N is the position of the key in the list at the time the VM is created.
@@ -248,6 +268,8 @@ The config is the one Talos generates for `talos_version`, with one patch per co
 
 KubePrism is on, on port 7445: the Talos default.
 
+With `node_labels`, the config apply of a node adds its labels to `KubeNodeConfig`, on workers too.
+
 Everything else is also what Talos generates. The `config_patches` output is the list of patches of the pool's own type.
 
 ## Proxmox HA
@@ -363,6 +385,7 @@ No modules.
 | <a name="input_netbox_site_id"></a> [netbox\_site\_id](#input\_netbox\_site\_id) | Netbox ID of the site the VMs are registered in | `number` | n/a | yes |
 | <a name="input_netbox_tags"></a> [netbox\_tags](#input\_netbox\_tags) | Names of the Netbox tags on the VMs. The tags must exist in Netbox | `set(string)` | `[]` | no |
 | <a name="input_node_keys"></a> [node\_keys](#input\_node\_keys) | One key per node, known at plan time. Each node is named `<node_prefix><key>` and tracked by its key, so any node can be removed without touching the others. Only a worker pool may be empty | `list(string)` | n/a | yes |
+| <a name="input_node_labels"></a> [node\_labels](#input\_node\_labels) | Kubernetes labels per node: node key => labels. Every key must be in `node_keys`. Set at the config apply of the node, not at boot. On workers only labels that NodeRestriction lets a node set on itself, see the README | `map(map(string))` | `{}` | no |
 | <a name="input_node_prefix"></a> [node\_prefix](#input\_node\_prefix) | Prefix for node name. The node's key is appended to form the hostname. Also part of the machine config snippet name, so it must differ between the pools of a cluster | `string` | n/a | yes |
 | <a name="input_node_vlan_vid"></a> [node\_vlan\_vid](#input\_node\_vlan\_vid) | VLAN to place nodes | `number` | n/a | yes |
 | <a name="input_oidc"></a> [oidc](#input\_oidc) | OIDC for kube-apiserver. Null leaves OIDC off. Tokens are accepted for `client_id` and for each of `audiences`. Set `groups_claim` to `""` to give the users no groups, and a prefix to `""` for no prefix. `groups_prefix` is also put in front of the group in the cluster-admin binding, which `cluster_admin_binding = false` leaves out | <pre>object({<br/>    issuer_url      = string<br/>    client_id       = string<br/>    audiences       = optional(list(string), [])<br/>    username_claim  = optional(string, "preferred_username")<br/>    username_prefix = optional(string, "oidc:")<br/>    groups_claim    = optional(string, "groups")<br/>    groups_prefix   = optional(string, "oidc:")<br/>    # The ClusterRoleBinding of the group <cluster_name>-cluster-admin<br/>    cluster_admin_binding = optional(bool, true)<br/>  })</pre> | `null` | no |
