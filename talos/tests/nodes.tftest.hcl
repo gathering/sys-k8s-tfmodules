@@ -455,6 +455,14 @@ run "existing_vms_do_not_move" {
     netbox_node_prefix = "2001:db8:0:100::/56"
     proxmox_nodes      = ["pve3"]
     gateway            = "fe80::1"
+    template_vm_id     = 9999
+    template_node_name = "pve3"
+  }
+
+  # The provider replaces a VM when its clone block changes
+  assert {
+    condition     = alltrue([for vm in proxmox_virtual_environment_vm.this : vm.clone[0].vm_id == 9201 && vm.clone[0].node_name == "pve1"])
+    error_message = "A new template must not touch existing VMs: it would replace every node of the pool."
   }
 
   assert {

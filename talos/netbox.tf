@@ -35,6 +35,27 @@ resource "netbox_interface" "this" {
   virtual_machine_id = netbox_virtual_machine.this[each.key].id
 }
 
+# The API address, when the control planes hold it themselves. On no interface: it moves
+# between the nodes. No role `vip`: Netbox allows duplicates between addresses with that
+# role, and two clusters could get the same one. cidrhost writes the address the way Netbox
+# returns it
+resource "netbox_ip_address" "this" {
+  count = local.api_vip ? 1 : 0
+
+  ip_address  = "${cidrhost("${var.cluster_ip}/128", 0)}/${split("/", var.netbox_node_prefix)[1]}"
+  status      = "active"
+  dns_name    = local.api_vip_dns_name
+  description = "Kubernetes API of cluster ${var.cluster_name}. Managed by OpenTofu"
+
+  # Netbox rejects other characters, but only on apply
+  lifecycle {
+    precondition {
+      condition     = can(regex("^[0-9A-Za-z_-]+(\\.[0-9A-Za-z_-]+)*\\.?$", local.api_vip_dns_name))
+      error_message = "The DNS name of the API address, ${local.api_vip_dns_name}, may only contain letters, digits, hyphens, underscores and dots. Set api_vip_dns_name when cluster_name has other characters."
+    }
+  }
+}
+
 resource "netbox_available_ip_address" "this" {
   for_each = toset(var.node_keys)
 
@@ -43,6 +64,9 @@ resource "netbox_available_ip_address" "this" {
   interface_id = netbox_interface.this[each.key].id
   object_type  = "virtualization.vminterface"
   dns_name     = "${var.node_prefix}${each.key}.${var.domain_name}"
+
+  # Netbox must know the API address before it hands out free ones, or a node can get it
+  depends_on = [netbox_ip_address.this]
 
   lifecycle {
     precondition {

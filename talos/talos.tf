@@ -119,6 +119,25 @@ EOT
     } : yamlencode({ apiVersion = "v1alpha1", kind = kind, extraArgs = { "bind-address" = address } }) if address != null
   ]
 
+  # A node that is left out or null has no labels
+  node_labels = { for key in var.node_keys : key => try(length(var.node_labels[key]), 0) == 0 ? {} : var.node_labels[key] }
+
+  # The control planes hold cluster_ip themselves: Talos elects one through etcd
+  api_vip          = var.type == "controlplane" && var.api_vip_enabled
+  api_vip_dns_name = var.api_vip_dns_name != null ? var.api_vip_dns_name : "api.${var.cluster_name}.${var.domain_name}"
+
+  # The VMs have one network interface. Its name depends on the kernel arguments of the
+  # template, so by default it gets an alias to refer to it by. `true` matches physical
+  # interfaces only; with more than one Talos sets no alias, and api_vip_link is needed
+  api_vip_config_patches = local.api_vip ? concat(
+    var.api_vip_link == null ? [
+      yamlencode({ apiVersion = "v1alpha1", kind = "LinkAliasConfig", name = "net0", selector = { match = "true" } }),
+    ] : [],
+    [
+      yamlencode({ apiVersion = "v1alpha1", kind = "Layer2VIPConfig", name = var.cluster_ip, link = var.api_vip_link == null ? "net0" : var.api_vip_link }),
+    ],
+  ) : []
+
   # What only control planes get. No kube-proxy and no Flannel: the cluster brings its own CNI
   # with kube-proxy replacement. kube-proxy is turned off, not removed: without a
   # KubeProxyConfig document Talos falls back to v1alpha1's cluster.proxy, unset here, which
@@ -136,6 +155,7 @@ EOT
     local.talos_api_access_config_patches,
     local.etcd_metrics_config_patches,
     local.bind_address_config_patches,
+    local.api_vip_config_patches,
     [
       for manifest in concat(local.oidc_inline_manifests, var.talos_inline_manifests) :
       yamlencode({ apiVersion = "v1alpha1", kind = "KubeInlineManifestConfig", name = manifest.name, manifest = manifest.contents })
@@ -179,8 +199,10 @@ data "talos_machine_configuration" "this" {
 data "talos_client_configuration" "this" {
   cluster_name         = var.cluster_name
   client_configuration = var.talos_client_configuration
-  endpoints            = [var.cluster_ip]
-  nodes                = local.node_ips
+  # Not the VIP of Talos itself: it is gone when etcd or kube-apiserver is down, which is
+  # when the Talos API is needed
+  endpoints = local.api_vip ? local.node_ips : [var.cluster_ip]
+  nodes     = local.node_ips
 }
 
 # We only bootstrap the first controlplane
@@ -231,6 +253,12 @@ resource "talos_machine_configuration_apply" "this" {
   machine_configuration_input = data.talos_machine_configuration.this.machine_configuration
   node                        = split("/", netbox_available_ip_address.this[each.key].ip_address)[0]
   apply_mode                  = var.apply_mode
+
+  # What differs per node: the config itself is shared by the pool. The patch adds to the
+  # labels Talos generates. Null and not an empty list, so a node without labels plans no change
+  config_patches = length(local.node_labels[each.key]) == 0 ? null : [
+    yamlencode({ apiVersion = "v1alpha1", kind = "KubeNodeConfig", labels = local.node_labels[each.key] }),
+  ]
 
   # Spelled out: the provider fails on an object that is unknown as a whole, which a
   # variable is during validate

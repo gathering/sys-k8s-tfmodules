@@ -5,3 +5,8 @@ formatter: markdown table
 output:
   file: README.md
   mode: inject
+
+# A lock file left by a local `tofu init` would put exact provider versions in the README,
+# and CI, which has none, would call it out of date
+settings:
+  lockfile: false
