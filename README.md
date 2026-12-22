@@ -171,16 +171,16 @@ Releases are git tags (`vMAJOR.MINOR.PATCH`) and are listed in [CHANGELOG.md](./
 
 ## Updating documentation
 
-Module READMEs are generated with [terraform-docs](https://terraform-docs.io). After changing variables or outputs in a module, regenerate its README:
+Module READMEs are generated with [terraform-docs](https://terraform-docs.io). After changing variables or outputs in a module, regenerate its README from the root of the repository, where [`.terraform-docs.yml`](./.terraform-docs.yml) has the settings:
 
 ```sh
-terraform-docs markdown table --output-file README.md --output-mode inject <module-dir>
+terraform-docs <module-dir>
 ```
 
 To regenerate all modules at once:
 
 ```sh
 for dir in talos fg-k8slb fg-vlan fg-bgp-neighbors fg-policy keycloak-client dns-records ceph-storage; do
-  terraform-docs markdown table --output-file README.md --output-mode inject "$dir"
+  terraform-docs "$dir"
 done
 ```
