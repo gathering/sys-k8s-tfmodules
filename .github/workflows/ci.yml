@@ -14,9 +14,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  TFLINT_VERSION: v0.64.0
-  TERRAFORM_DOCS_VERSION: v0.24.0
-  TERRAFORM_DOCS_SHA256: 9005daf969de0b50134493a2c00078b49f5f5b39d021cda7c89bf4d4f3d776d3
+  TFLINT_VERSION: v0.66.0
+  TERRAFORM_DOCS_VERSION: v0.25.1
+  TERRAFORM_DOCS_SHA256: 246f1a3211c9dbbed4c4af82b856dbd40acda78816ac8cdb5203c2869b659c76
   # The talos tests run `talosctl validate` on the rendered configs. Keep it on the Talos
   # release of the talos_version default
   TALOSCTL_VERSION: v1.14.2
