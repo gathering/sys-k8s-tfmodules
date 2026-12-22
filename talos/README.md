@@ -63,7 +63,7 @@ node_labels = {
 }
 ```
 
-- The labels are a patch on the config apply of the node. They are not in the snippet, which the whole pool shares, so a new node gets them at its first config apply and not at boot. The `machine_configuration` and `config_patches` outputs do not have them either.
+- The labels are a patch on the config apply of the node. They are not in the snippet, which the whole pool shares, so a new node gets them at its first config apply and not at boot. With `apply_mode = "staged"` that apply waits for a reboot, on a new node too: reboot it once to get the labels. The `machine_configuration` and `config_patches` outputs do not have them either.
 - They are added to the labels Talos sets itself, such as `node-role.kubernetes.io/control-plane`.
 - The module does not follow a VM that moves to another host, by hand or by [HA](#proxmox-ha): change the zone in `node_labels` as well.
 - On a worker Talos sets the labels with the rights of the node itself, so only labels that [NodeRestriction](https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#noderestriction) allows work there. The two topology labels are allowed; `node-role.kubernetes.io/...` is not.
@@ -115,6 +115,7 @@ api_vip_enabled    = true
 - The VIP goes on the only physical interface of the VM, through a link alias `net0`. When the template gives the VMs more than one, set `api_vip_link` to the name of the right one, or no node takes the address.
 - Set it on the control-plane pool. A worker pool ignores it.
 - On a cluster that uses a load balancer now, `cluster_ip` cannot be on the load balancer and the nodes at once: take it off the load balancer first. The API cannot be reached on it in between.
+- When you turn it off, Netbox can have the address free before every node has given it up. Do not give it to anything else until the apply is done on all control planes.
 - Moving to another `cluster_ip`, because the old one is not in `netbox_node_prefix`, changes more. It is the issuer of the service account tokens, so pods, the CNI included, can get 401 from the API until their token is refreshed or they are restarted. The `kubeconfig` output keeps the old address until it is replaced: `tofu apply -replace='module.controlplane.talos_cluster_kubeconfig.this[0]'`. Neither was tried on a cluster; a new cluster is the safer way.
 
 This is read from the Talos docs and the source of 1.15.0-rc.0, and the rendered config passes `talosctl validate`; it has not been run on a cluster.
@@ -145,7 +146,7 @@ Read the plan warnings before applying:
 
 The apply itself, not only the plan, contacts nodes on tcp/50000. When a config apply is updated for any reason, the provider sends the config to that node again, also when the config itself is unchanged, and retries for up to 10 minutes (read in the provider source, not tested). One node being down therefore fails the apply.
 
-Config applies of one pool run in parallel. For a change that touches the control planes, apply with `-parallelism=1` and, in a cluster with several pools, the control-plane module first (`-target=module.controlplane`). Changes outside that module then show up in the second, untargeted apply, which is expected. A new node boots with the config from the snippet, so its first config apply changes nothing whatever the mode.
+Config applies of one pool run in parallel. For a change that touches the control planes, apply with `-parallelism=1` and, in a cluster with several pools, the control-plane module first (`-target=module.controlplane`). Changes outside that module then show up in the second, untargeted apply, which is expected. A new node boots with the config from the snippet, so its first config apply changes nothing whatever the mode, except that it adds the labels of [`node_labels`](#node-labels).
 
 ## Kubernetes version
 
@@ -385,7 +386,7 @@ No modules.
 | <a name="input_netbox_site_id"></a> [netbox\_site\_id](#input\_netbox\_site\_id) | Netbox ID of the site the VMs are registered in | `number` | n/a | yes |
 | <a name="input_netbox_tags"></a> [netbox\_tags](#input\_netbox\_tags) | Names of the Netbox tags on the VMs. The tags must exist in Netbox | `set(string)` | `[]` | no |
 | <a name="input_node_keys"></a> [node\_keys](#input\_node\_keys) | One key per node, known at plan time. Each node is named `<node_prefix><key>` and tracked by its key, so any node can be removed without touching the others. Only a worker pool may be empty | `list(string)` | n/a | yes |
-| <a name="input_node_labels"></a> [node\_labels](#input\_node\_labels) | Kubernetes labels per node: node key => labels. Every key must be in `node_keys`. Set at the config apply of the node, not at boot. On workers only labels that NodeRestriction lets a node set on itself, see the README | `map(map(string))` | `{}` | no |
+| <a name="input_node_labels"></a> [node\_labels](#input\_node\_labels) | Kubernetes labels per node: node key => labels. Every key must be in `node_keys`. Set at the config apply of the node, not at boot; with `apply_mode = "staged"` only after a reboot. On workers only labels that NodeRestriction lets a node set on itself, see the README | `map(map(string))` | `{}` | no |
 | <a name="input_node_prefix"></a> [node\_prefix](#input\_node\_prefix) | Prefix for node name. The node's key is appended to form the hostname. Also part of the machine config snippet name, so it must differ between the pools of a cluster | `string` | n/a | yes |
 | <a name="input_node_vlan_vid"></a> [node\_vlan\_vid](#input\_node\_vlan\_vid) | VLAN to place nodes | `number` | n/a | yes |
 | <a name="input_oidc"></a> [oidc](#input\_oidc) | OIDC for kube-apiserver. Null leaves OIDC off. Tokens are accepted for `client_id` and for each of `audiences`. Set `groups_claim` to `""` to give the users no groups, and a prefix to `""` for no prefix. `groups_prefix` is also put in front of the group in the cluster-admin binding, which `cluster_admin_binding = false` leaves out | <pre>object({<br/>    issuer_url      = string<br/>    client_id       = string<br/>    audiences       = optional(list(string), [])<br/>    username_claim  = optional(string, "preferred_username")<br/>    username_prefix = optional(string, "oidc:")<br/>    groups_claim    = optional(string, "groups")<br/>    groups_prefix   = optional(string, "oidc:")<br/>    # The ClusterRoleBinding of the group <cluster_name>-cluster-admin<br/>    cluster_admin_binding = optional(bool, true)<br/>  })</pre> | `null` | no |

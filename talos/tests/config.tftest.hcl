@@ -1417,6 +1417,36 @@ run "api_vip_must_be_in_the_node_prefix" {
   expect_failures = [var.api_vip_enabled]
 }
 
+run "api_vip_must_not_be_the_first_address" {
+  command = plan
+
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "controlplane"
+    cluster_ip                 = "2001:db8:0:1:0::"
+    api_vip_enabled            = true
+    talos_version              = "v1.15.0"
+  }
+
+  expect_failures = [var.api_vip_enabled]
+}
+
 run "api_vip_needs_talos_1_15" {
   command = plan
 
@@ -1477,6 +1507,40 @@ run "api_vip_dns_name" {
 
   assert {
     condition     = netbox_ip_address.this[0].dns_name == "k8s.example.org"
+    error_message = "api_vip_dns_name must replace the default DNS name."
+  }
+}
+
+run "api_vip_dns_name_with_a_trailing_dot" {
+  command = plan
+
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "controlplane"
+    api_vip_enabled            = true
+    cluster_ip                 = "2001:db8:0:1::10"
+    talos_version              = "v1.15.0"
+    api_vip_dns_name           = "k8s.example.org."
+  }
+
+  assert {
+    condition     = netbox_ip_address.this[0].dns_name == "k8s.example.org."
     error_message = "api_vip_dns_name must replace the default DNS name."
   }
 }
@@ -1831,6 +1895,96 @@ run "node_labels_needs_a_node_of_the_pool" {
   }
 
   expect_failures = [var.node_labels]
+}
+
+run "node_labels_rejects_a_null_value" {
+  command = plan
+
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "worker"
+    node_keys                  = ["a", "b"]
+    node_labels                = { a = { "topology.kubernetes.io/zone" = null } }
+  }
+
+  expect_failures = [var.node_labels]
+}
+
+run "node_labels_rejects_an_invalid_value" {
+  command = plan
+
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "worker"
+    node_keys                  = ["a", "b"]
+    node_labels                = { a = { "topology.kubernetes.io/zone" = "pve 1!" } }
+  }
+
+  expect_failures = [var.node_labels]
+}
+
+run "node_labels_null_is_no_labels" {
+  command = plan
+
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "worker"
+    node_keys                  = ["a", "b"]
+    node_labels                = { a = null, b = { "topology.kubernetes.io/zone" = "pve1", "example.org/empty" = "" } }
+  }
+
+  assert {
+    condition     = talos_machine_configuration_apply.this["a"].config_patches == null && length(talos_machine_configuration_apply.this["b"].config_patches) == 1
+    error_message = "A node with null for its labels has none, and an empty value is a valid label."
+  }
 }
 
 # Every option the module has that changes the config of a control plane, for the

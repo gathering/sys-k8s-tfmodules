@@ -119,6 +119,9 @@ EOT
     } : yamlencode({ apiVersion = "v1alpha1", kind = kind, extraArgs = { "bind-address" = address } }) if address != null
   ]
 
+  # A node that is left out or null has no labels
+  node_labels = { for key in var.node_keys : key => try(length(var.node_labels[key]), 0) == 0 ? {} : var.node_labels[key] }
+
   # The control planes hold cluster_ip themselves: Talos elects one through etcd
   api_vip          = var.type == "controlplane" && var.api_vip_enabled
   api_vip_dns_name = var.api_vip_dns_name != null ? var.api_vip_dns_name : "api.${var.cluster_name}.${var.domain_name}"
@@ -253,8 +256,8 @@ resource "talos_machine_configuration_apply" "this" {
 
   # What differs per node: the config itself is shared by the pool. The patch adds to the
   # labels Talos generates. Null and not an empty list, so a node without labels plans no change
-  config_patches = length(lookup(var.node_labels, each.key, {})) == 0 ? null : [
-    yamlencode({ apiVersion = "v1alpha1", kind = "KubeNodeConfig", labels = var.node_labels[each.key] }),
+  config_patches = length(local.node_labels[each.key]) == 0 ? null : [
+    yamlencode({ apiVersion = "v1alpha1", kind = "KubeNodeConfig", labels = local.node_labels[each.key] }),
   ]
 
   # Spelled out: the provider fails on an object that is unknown as a whole, which a

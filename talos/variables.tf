@@ -50,7 +50,7 @@ variable "node_keys" {
 }
 
 variable "node_labels" {
-  description = "Kubernetes labels per node: node key => labels. Every key must be in `node_keys`. Set at the config apply of the node, not at boot. On workers only labels that NodeRestriction lets a node set on itself, see the README"
+  description = "Kubernetes labels per node: node key => labels. Every key must be in `node_keys`. Set at the config apply of the node, not at boot; with `apply_mode = \"staged\"` only after a reboot. On workers only labels that NodeRestriction lets a node set on itself, see the README"
   type        = map(map(string))
   default     = {}
   nullable    = false
@@ -58,6 +58,17 @@ variable "node_labels" {
   validation {
     condition     = alltrue([for key in keys(var.node_labels) : contains(var.node_keys, key)])
     error_message = "Every key in node_labels must be in node_keys."
+  }
+
+  # Talos turns a null into an empty label, and rejects any other value only at the apply,
+  # when the VM is there already
+  validation {
+    condition = alltrue(flatten([
+      for labels in values(var.node_labels) : [
+        for value in values(labels == null ? {} : labels) : can(regex("^([A-Za-z0-9]([A-Za-z0-9_.-]{0,61}[A-Za-z0-9])?)?$", value))
+      ]
+    ]))
+    error_message = "A label value in node_labels must not be null, and may only have up to 63 letters, digits, hyphens, underscores and dots, with a letter or digit first and last."
   }
 }
 
@@ -196,8 +207,8 @@ variable "api_vip_enabled" {
   nullable    = false
 
   validation {
-    condition     = var.type == "controlplane" && var.api_vip_enabled ? try(cidrhost("${var.cluster_ip}/${split("/", var.netbox_node_prefix)[1]}", 0) == cidrhost(var.netbox_node_prefix, 0), false) : true
-    error_message = "With api_vip_enabled, cluster_ip must be an address in netbox_node_prefix: a layer 2 VIP only works in the network of the nodes."
+    condition     = var.type == "controlplane" && var.api_vip_enabled ? try(cidrhost("${var.cluster_ip}/${split("/", var.netbox_node_prefix)[1]}", 0) == cidrhost(var.netbox_node_prefix, 0) && cidrhost("${var.cluster_ip}/128", 0) != cidrhost(var.netbox_node_prefix, 0), false) : true
+    error_message = "With api_vip_enabled, cluster_ip must be an address in netbox_node_prefix, and not its first one, which is the anycast address of the routers: a layer 2 VIP only works in the network of the nodes."
   }
 
   # Before 1.15 Talos does not announce an IPv6 VIP that moves, and the node that holds it uses

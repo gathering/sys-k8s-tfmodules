@@ -47,10 +47,10 @@ resource "netbox_ip_address" "this" {
   dns_name    = local.api_vip_dns_name
   description = "Kubernetes API of cluster ${var.cluster_name}. Managed by OpenTofu"
 
-  # Netbox rejects any other DNS name, on apply
+  # Netbox rejects other characters, but only on apply
   lifecycle {
     precondition {
-      condition     = can(regex("^[0-9A-Za-z_-]+(\\.[0-9A-Za-z_-]+)*$", local.api_vip_dns_name))
+      condition     = can(regex("^[0-9A-Za-z_-]+(\\.[0-9A-Za-z_-]+)*\\.?$", local.api_vip_dns_name))
       error_message = "The DNS name of the API address, ${local.api_vip_dns_name}, may only contain letters, digits, hyphens, underscores and dots. Set api_vip_dns_name when cluster_name has other characters."
     }
   }
