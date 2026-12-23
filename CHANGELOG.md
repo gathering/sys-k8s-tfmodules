@@ -2,7 +2,7 @@
 
 All notable changes to these modules are listed here. Versions are git tags; pin module sources with `?ref=<tag>`.
 
-## Unreleased
+## v0.13.0 - 2026-12-23
 
 `talos` can set when the kubelet removes unused images. A plan shows no changes for unchanged inputs.
 
