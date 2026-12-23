@@ -459,6 +459,28 @@ variable "kubelet_max_pods" {
   }
 }
 
+variable "kubelet_image_gc" {
+  description = "When the kubelet removes unused images, in percent of the disk in use: it starts above `high_threshold_percent` and stops at `low_threshold_percent` (`config.imageGCHighThresholdPercent` and `config.imageGCLowThresholdPercent` of the `KubeletConfig` document). `null` leaves it to the kubelet: 85 and 80"
+  type = object({
+    high_threshold_percent = number
+    low_threshold_percent  = number
+  })
+  default = null
+
+  validation {
+    condition = var.kubelet_image_gc == null ? true : alltrue([
+      for percent in [var.kubelet_image_gc.high_threshold_percent, var.kubelet_image_gc.low_threshold_percent] :
+      try(percent >= 0 && percent <= 100 && floor(percent) == percent, false)
+    ])
+    error_message = "Both thresholds of kubelet_image_gc must be whole numbers from 0 to 100."
+  }
+
+  validation {
+    condition     = var.kubelet_image_gc == null ? true : try(var.kubelet_image_gc.low_threshold_percent < var.kubelet_image_gc.high_threshold_percent, false)
+    error_message = "low_threshold_percent of kubelet_image_gc must be below high_threshold_percent: the kubelet does not start otherwise."
+  }
+}
+
 variable "allow_scheduling_on_control_planes" {
   description = "Allow scheduling on control planes"
   type        = bool
