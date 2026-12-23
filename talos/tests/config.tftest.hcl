@@ -875,6 +875,105 @@ run "kubelet_max_pods_must_be_a_whole_number" {
   ]
 }
 
+run "kubelet_image_gc" {
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "worker"
+    kubelet_image_gc           = { high_threshold_percent = 75, low_threshold_percent = 65 }
+  }
+
+  assert {
+    condition     = [for d in split("\n---\n", data.talos_machine_configuration.this.machine_configuration) : yamldecode(d) if startswith(d, "apiVersion: v1alpha1\nkind: KubeletConfig\n")][0].config == { imageGCHighThresholdPercent = 75, imageGCLowThresholdPercent = 65 }
+    error_message = "kubelet_image_gc must set both thresholds, and leave maxPods to the kubelet."
+  }
+}
+
+run "validate_worker_with_kubelet_image_gc" {
+  module {
+    source = "./tests/validate"
+  }
+
+  variables {
+    machine_configuration = run.kubelet_image_gc.machine_configuration
+  }
+}
+
+run "kubelet_image_gc_with_max_pods" {
+  override_resource {
+    target = talos_machine_bootstrap.this
+  }
+
+  override_resource {
+    target = talos_machine_configuration_apply.this
+  }
+
+  override_resource {
+    target = talos_cluster_kubeconfig.this
+    values = {
+      kubernetes_client_configuration = { host = "https://[2001:db8::1]:6443", ca_certificate = "dGVzdA==", client_certificate = "dGVzdA==", client_key = "dGVzdA==" }
+    }
+  }
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "worker"
+    kubelet_max_pods           = 250
+    kubelet_image_gc           = { high_threshold_percent = 75, low_threshold_percent = 65 }
+  }
+
+  assert {
+    condition     = [for d in split("\n---\n", data.talos_machine_configuration.this.machine_configuration) : yamldecode(d) if startswith(d, "apiVersion: v1alpha1\nkind: KubeletConfig\n")][0].config == { maxPods = 250, imageGCHighThresholdPercent = 75, imageGCLowThresholdPercent = 65 }
+    error_message = "kubelet_image_gc and kubelet_max_pods must end up in the same KubeletConfig document."
+  }
+}
+
+run "kubelet_image_gc_low_must_be_below_high" {
+  command = plan
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "worker"
+    kubelet_image_gc           = { high_threshold_percent = 75, low_threshold_percent = 75 }
+  }
+
+  expect_failures = [
+    var.kubelet_image_gc,
+  ]
+}
+
+run "kubelet_image_gc_must_be_a_percentage" {
+  command = plan
+
+  variables {
+    talos_machine_secrets      = run.setup.machine_secrets
+    talos_client_configuration = run.setup.client_configuration
+    type                       = "worker"
+    kubelet_image_gc           = { high_threshold_percent = 101, low_threshold_percent = 65 }
+  }
+
+  expect_failures = [
+    var.kubelet_image_gc,
+  ]
+}
+
 run "worker" {
   override_resource {
     target = talos_machine_bootstrap.this

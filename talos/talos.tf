@@ -43,8 +43,15 @@ EOT
   # planes, for what workers must not get.
 
   # Only when set: a patch that is always there would re-apply the config on every node
-  kubelet_config_patches = var.kubelet_max_pods != null ? [
-    yamlencode({ apiVersion = "v1alpha1", kind = "KubeletConfig", config = { maxPods = var.kubelet_max_pods } }),
+  kubelet_config = {
+    for name, value in {
+      maxPods                     = var.kubelet_max_pods
+      imageGCHighThresholdPercent = try(var.kubelet_image_gc.high_threshold_percent, null)
+      imageGCLowThresholdPercent  = try(var.kubelet_image_gc.low_threshold_percent, null)
+    } : name => value if value != null
+  }
+  kubelet_config_patches = length(local.kubelet_config) > 0 ? [
+    yamlencode({ apiVersion = "v1alpha1", kind = "KubeletConfig", config = local.kubelet_config }),
   ] : []
 
   # What every node gets

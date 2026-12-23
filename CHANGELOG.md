@@ -2,6 +2,14 @@
 
 All notable changes to these modules are listed here. Versions are git tags; pin module sources with `?ref=<tag>`.
 
+## Unreleased
+
+`talos` can set when the kubelet removes unused images. A plan shows no changes for unchanged inputs.
+
+### Added
+
+- `talos`: variable `kubelet_image_gc`, the disk usage in percent above which the kubelet starts to remove unused images, and at which it stops. By default it starts above 85%, which is also where it starts to evict pods. Defaults to `null`, which leaves it to the kubelet. Rendering is tested and passes `talosctl validate`; not applied to a running cluster.
+
 ## v0.12.0 - 2026-12-22
 
 `talos` can hold the API address on the control planes, without a load balancer, and set Kubernetes labels per node. Both are off by default. A new template no longer replaces existing VMs. A plan shows no changes for unchanged inputs, but it fails when a worker has the address `cluster_ip`.
